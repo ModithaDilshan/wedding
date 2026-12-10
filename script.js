@@ -1,17 +1,8 @@
 const invitationAddress = new URL(location.href);
 const invitedGuest = Wedding.guestFromURL(invitationAddress);
-const languageKey = 'wedding-language';
 const weddingDate = new Date(Wedding.event.ceremony);
-let language = 'si';
-
-try {
-  const savedLanguage = localStorage.getItem(languageKey);
-  if (Wedding.isLanguage(savedLanguage)) language = savedLanguage;
-} catch {
-  // Language selection still works without browser storage.
-}
 const requestedLanguage = invitationAddress.searchParams.get('lang');
-if (Wedding.isLanguage(requestedLanguage)) language = requestedLanguage;
+let language = Wedding.isLanguage(requestedLanguage) ? requestedLanguage : 'en';
 const t = (key, values) => Wedding.text(language, key, values);
 
 function updateCountdown() {
@@ -557,14 +548,11 @@ function selectLanguage(nextLanguage) {
   if (!Wedding.isLanguage(nextLanguage) || nextLanguage === language) return;
   stopTour();
   language = nextLanguage;
-  try { localStorage.setItem(languageKey, language); } catch {
-    // The current page still uses the selected language.
-  }
   const updatedURL = new URL(location.href);
   updatedURL.searchParams.set('lang', language);
-    try { history.replaceState(history.state, '', updatedURL); } catch {
-      // Browsers can restrict history changes for a directly opened local file.
-    }
+  try { history.replaceState(history.state, '', updatedURL); } catch {
+    // Browsers can restrict history changes for a directly opened local file.
+  }
   renderLanguage();
 }
 
