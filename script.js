@@ -482,7 +482,8 @@ function calendarLine(key, value) {
 document.getElementById('calendarButton').addEventListener('click', () => {
   const content = [
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Nisalki and Ravindu//Wedding//EN', 'BEGIN:VEVENT',
-    'UID:wedding-20270214@example.com', 'DTSTAMP:20261208T000000Z',
+    'UID:wedding-' + Wedding.event.date + '@modithadilshan.github.io',
+    'DTSTAMP:' + new Date().toISOString().replace(/[-:]|\.\d+/g, ''),
     'DTSTART:' + Wedding.event.calendarStart, 'DTEND:' + Wedding.event.calendarEnd,
     calendarLine('SUMMARY;LANGUAGE=' + language, t('calendarSummary', { names: Wedding.names(language) })),
     calendarLine('LOCATION;LANGUAGE=' + language, [t('estate'), t('addressLine1'), t('addressLine2')].join(', ')),
@@ -499,62 +500,10 @@ document.getElementById('calendarButton').addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
 });
 
-const dialog = document.getElementById('rsvpDialog');
-const form = document.getElementById('rsvpForm');
-const success = document.getElementById('rsvpSuccess');
-const guestName = document.getElementById('guestName');
-const rsvpError = document.getElementById('rsvpError');
-const rsvpName = form.elements.namedItem('name');
-const rsvpGuests = form.elements.namedItem('guests');
-let prefilledName = '';
-
-function openRsvp() {
-  stopTour();
-  if (invitedGuest) {
-    if (!rsvpName.value || rsvpName.value === prefilledName) {
-      prefilledName = Wedding.guestDisplay(invitedGuest, language);
-      rsvpName.value = prefilledName;
-    }
-    if (invitedGuest.type === 'family') rsvpGuests.removeAttribute('max');
-    else rsvpGuests.max = invitedGuest.type === 'single' ? 1 : 2;
-    if (rsvpGuests.max && Number(rsvpGuests.value) > Number(rsvpGuests.max)) rsvpGuests.value = rsvpGuests.max;
-  }
-  form.hidden = false;
-  success.hidden = true;
-  rsvpError.hidden = true;
-  dialog.showModal();
-  document.body.classList.add('modal-open');
-}
-function closeRsvp() {
-  dialog.close();
-  document.body.classList.remove('modal-open');
-}
-document.querySelectorAll('[data-open-rsvp]').forEach((button) => button.addEventListener('click', openRsvp));
-document.getElementById('closeDialog').addEventListener('click', closeRsvp);
-document.getElementById('doneButton').addEventListener('click', closeRsvp);
-dialog.addEventListener('click', (event) => { if (event.target === dialog) closeRsvp(); });
-dialog.addEventListener('close', () => document.body.classList.remove('modal-open'));
-
-form.addEventListener('submit', (event) => {
-  event.preventDefault();
-  const data = Object.fromEntries(new FormData(form));
-  const nameInput = form.elements.namedItem('name');
-  data.name = data.name.trim();
-  if (!data.name) {
-    nameInput.value = '';
-    nameInput.reportValidity();
-    return;
-  }
-  try {
-    localStorage.setItem('wedding-rsvp-demo', JSON.stringify({ ...data, savedAt: new Date().toISOString() }));
-  } catch {
-    rsvpError.hidden = false;
-    return;
-  }
-  guestName.textContent = t('thanks', { name: data.name.split(/\s+/)[0] });
-  form.hidden = true;
-  success.hidden = false;
-  document.getElementById('doneButton').focus();
+document.querySelectorAll('[data-contact]').forEach((link) => {
+  const { tel, number } = Wedding.contacts[link.dataset.contact];
+  link.href = 'tel:' + tel;
+  link.querySelector('b').textContent = number;
 });
 
 const languageSelects = document.querySelectorAll('[data-language]');
@@ -579,8 +528,6 @@ function renderLanguage() {
     element.lang = language;
     if ('coupleNames' in element.dataset) element.textContent = Wedding.names(language);
   });
-  const travelLink = document.querySelector('a[href^="mailto:"]');
-  travelLink.href = 'mailto:hello@example.com?subject=' + encodeURIComponent(t('travelSubject'));
   languageSelects.forEach((select) => {
     select.value = language;
     select.closest('[data-language-picker]').hidden = false;
