@@ -1,4 +1,18 @@
-const weddingDate = new Date('2027-02-14T16:30:00+05:30');
+const invitationAddress = new URL(location.href);
+const invitedGuest = Wedding.guestFromURL(invitationAddress);
+const languageKey = 'wedding-language';
+const weddingDate = new Date(Wedding.event.ceremony);
+let language = 'si';
+
+try {
+  const savedLanguage = localStorage.getItem(languageKey);
+  if (Wedding.isLanguage(savedLanguage)) language = savedLanguage;
+} catch {
+  // Language selection still works without browser storage.
+}
+const requestedLanguage = invitationAddress.searchParams.get('lang');
+if (Wedding.isLanguage(requestedLanguage)) language = requestedLanguage;
+const t = (key, values) => Wedding.text(language, key, values);
 
 function updateCountdown() {
   const remaining = Math.max(0, weddingDate - new Date());
@@ -23,6 +37,7 @@ let musicOutput;
 let musicTimer;
 let isPlaying = false;
 let musicPausedByGuest = false;
+let musicLabel = 'soundOpen';
 
 const progression = [
   [261.63, 329.63, 392],
@@ -59,8 +74,12 @@ function scheduleChord() {
 
 function renderMusic() {
   soundButton.classList.toggle('playing', isPlaying);
-  soundLabel.textContent = isPlaying ? 'Pause music' : 'Play music';
-  soundButton.title = soundLabel.textContent;
+  setMusicLabel(isPlaying ? 'soundPause' : 'soundPlay');
+}
+
+function setMusicLabel(key) {
+  musicLabel = key;
+  soundButton.title = soundLabel.textContent = t(key);
 }
 
 async function startMusic(onOpen = false) {
@@ -76,8 +95,7 @@ async function startMusic(onOpen = false) {
     renderMusic();
   } catch {
     if (!onOpen) {
-      soundLabel.textContent = 'Try music again';
-      soundButton.title = soundLabel.textContent;
+      setMusicLabel('soundRetry');
     }
   }
 }
@@ -109,6 +127,10 @@ let tourTimer = 0;
 let tourFrame = 0;
 let lastFrame = 0;
 let tourPosition = 0;
+const tourMessages = {
+  idle: 'tourStart', scheduled: 'tourPause', running: 'tourPause',
+  finished: 'tourReplay', paused: 'tourResume',
+};
 
 function maxScroll() {
   return Math.max(0, document.documentElement.scrollHeight - innerHeight);
@@ -120,10 +142,10 @@ function updateProgress() {
   progressBar.style.transform = `scaleX(${fraction})`;
 }
 
-function renderTour(state, label) {
+function renderTour(state) {
   tourState = state;
-  tourLabel.textContent = label;
-  tourButton.title = label;
+  tourLabel.textContent = t(tourMessages[state]);
+  tourButton.title = tourLabel.textContent;
   tourButton.dataset.state = state;
   document.documentElement.classList.toggle('tour-running', state === 'running');
 }
@@ -134,7 +156,7 @@ function stopTour(finished = false) {
   cancelAnimationFrame(tourFrame);
   lastFrame = 0;
   const state = finished ? 'finished' : 'paused';
-  renderTour(state, finished ? 'Replay auto-scroll' : 'Resume auto-scroll');
+  renderTour(state);
 }
 
 function scrollTour(time) {
@@ -159,12 +181,12 @@ function startTour() {
   clearTimeout(tourTimer);
   lastFrame = 0;
   tourPosition = scrollY;
-  renderTour('running', 'Pause auto-scroll');
+  renderTour('running');
   tourFrame = requestAnimationFrame(scrollTour);
 }
 
 function scheduleTour(delay) {
-  renderTour('scheduled', 'Pause auto-scroll');
+  renderTour('scheduled');
   tourTimer = setTimeout(startTour, delay);
 }
 
@@ -180,7 +202,7 @@ tourButton.addEventListener('click', () => {
   }
 });
 
-const compactHeader = matchMedia('(max-width: 720px)');
+const compactHeader = matchMedia('(max-width: 1024px)');
 const menuButton = document.getElementById('menuButton');
 const sectionNavigation = document.getElementById('siteNavigation');
 const siteHeader = menuButton.closest('.site-header');
@@ -233,14 +255,35 @@ motionPreference.addEventListener('change', (event) => {
 });
 updateProgress();
 
-function scheduleOpeningTour() {
-  if (!motionPreference.matches && !location.hash && scrollY < 1) scheduleTour(4400);
+const invitationIntro = document.getElementById('invitationIntro');
+const introArt = document.getElementById('introArt');
+const introStill = introArt.getAttribute('src');
+let introAnimating = false;
+
+function isInvitationEntrance() {
+  return location.hash === '' || location.hash === '#home';
 }
 
-const invitationIntro = document.getElementById('invitationIntro');
+function scheduleOpeningTour() {
+  if (!motionPreference.matches && isInvitationEntrance() && scrollY < 1) scheduleTour(4400);
+}
 
-if (!location.hash && scrollY < 1 && typeof invitationIntro.showModal === 'function') {
-  invitationIntro.addEventListener('click', () => {
+function setIntroAnimation(animate) {
+  introAnimating = animate;
+  const source = animate ? introArt.dataset.animation : introStill;
+  if (source !== introArt.getAttribute('src')) introArt.src = source;
+}
+
+introArt.addEventListener('error', () => {
+  if (introAnimating) setIntroAnimation(false);
+});
+motionPreference.addEventListener('change', (event) => {
+  if (invitationIntro.open) setIntroAnimation(!event.matches);
+});
+
+if (isInvitationEntrance() && typeof invitationIntro.showModal === 'function') {
+  invitationIntro.addEventListener('click', (event) => {
+    if (event.target.closest('[data-language-picker]')) return;
     if (invitationIntro.classList.contains('is-opening')) return;
     if (AudioContext) void startMusic();
     if (motionPreference.matches) {
@@ -252,11 +295,15 @@ if (!location.hash && scrollY < 1 && typeof invitationIntro.showModal === 'funct
   });
   invitationIntro.addEventListener('close', () => {
     document.body.classList.remove('invitation-intro-open');
+    setIntroAnimation(false);
+    window.scrollTo({ top: 0, behavior: 'instant' });
     document.getElementById('hero-title').focus({ preventScroll: true });
     scheduleOpeningTour();
   });
   document.body.classList.add('invitation-intro-open');
   invitationIntro.showModal();
+  introArt.loading = 'eager';
+  setIntroAnimation(!motionPreference.matches);
 } else {
   if (AudioContext) void startMusic(true);
   scheduleOpeningTour();
@@ -296,11 +343,10 @@ let photoIndex = 0;
 let swipeStart;
 let suppressPhotoClick = false;
 
-const galleryDots = galleryPhotos.map((photo, index) => {
+const galleryDots = galleryPhotos.map((_, index) => {
   const dot = document.createElement('button');
   dot.className = 'gallery-dot';
   dot.type = 'button';
-  dot.setAttribute('aria-label', `Show photo ${index + 1}: ${photo.dataset.caption}`);
   dot.addEventListener('click', () => selectPhoto(index));
   dotList.append(dot);
   return dot;
@@ -311,8 +357,8 @@ function updatePhotoDialog() {
   const image = photo.querySelector('img');
   activePhoto.src = image.currentSrc || image.src;
   activePhoto.alt = image.alt;
-  photoCaption.textContent = photo.dataset.caption;
-  photoPosition.textContent = `${photoIndex + 1} of ${galleryPhotos.length}`;
+  photoCaption.textContent = t(photo.dataset.caption);
+  photoPosition.textContent = t('photoCount', { current: photoIndex + 1, total: galleryPhotos.length });
 }
 
 function renderGallery() {
@@ -324,20 +370,22 @@ function renderGallery() {
     const offset = (index - photoIndex + count + midpoint) % count - midpoint;
     const isActive = offset === 0;
     const image = photo.querySelector('img');
+    const caption = t(photo.dataset.caption);
     photo.classList.toggle('is-wrapping', Math.abs(previousOffset - offset) > midpoint);
     photo.dataset.offset = String(offset);
     photo.tabIndex = isActive ? 0 : -1;
     if (isActive) {
       photo.setAttribute('aria-haspopup', 'dialog');
-      photo.setAttribute('aria-label', `Open full-size photo: ${image.alt}`);
+      photo.setAttribute('aria-label', t('fullPhoto', { alt: image.alt }));
     } else {
       photo.removeAttribute('aria-haspopup');
-      photo.setAttribute('aria-label', `Show photo: ${photo.dataset.caption}`);
+      photo.setAttribute('aria-label', t('showPhoto', { caption }));
     }
+    galleryDots[index].setAttribute('aria-label', t('showNumbered', { current: index + 1, caption }));
     galleryDots[index].setAttribute('aria-current', isActive ? 'true' : 'false');
   });
   const currentPhoto = galleryPhotos[photoIndex];
-  galleryStatus.textContent = `${currentPhoto.dataset.caption} · ${photoIndex + 1} of ${count}`;
+  galleryStatus.textContent = t(currentPhoto.dataset.caption) + ' · ' + t('photoCount', { current: photoIndex + 1, total: count });
   if (focusWasOnPhoto) currentPhoto.focus({ preventScroll: true });
 }
 
@@ -414,16 +462,32 @@ photoDialog.addEventListener('close', () => {
   galleryPhotos[photoIndex].focus({ preventScroll: true });
 });
 
+function calendarLine(key, value) {
+  const escaped = value.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/[,;]/g, '\\$&');
+  const utf8 = new TextEncoder();
+  let line = key + ':';
+  let bytes = utf8.encode(line).length;
+  for (const character of escaped) {
+    const size = utf8.encode(character).length;
+    if (bytes + size > 75) {
+      line += '\r\n ';
+      bytes = 1;
+    }
+    line += character;
+    bytes += size;
+  }
+  return line;
+}
+
 document.getElementById('calendarButton').addEventListener('click', () => {
-  const coupleNames = document.getElementById('hero-title').textContent;
   const content = [
-    'BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Nisalki and Ravindu//Wedding//EN','BEGIN:VEVENT',
-    'UID:wedding-20270214@example.com','DTSTAMP:20261208T000000Z',
-    'DTSTART:20270214T103000Z','DTEND:20270214T173000Z',
-    `SUMMARY:${coupleNames} - Wedding`,
-    'LOCATION:Willowmere Garden Estate\\, Lake Road\\, Bentota\\, Sri Lanka',
-    'DESCRIPTION:Garden ceremony followed by dinner and dancing. Garden formal attire.',
-    'END:VEVENT','END:VCALENDAR'
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Nisalki and Ravindu//Wedding//EN', 'BEGIN:VEVENT',
+    'UID:wedding-20270214@example.com', 'DTSTAMP:20261208T000000Z',
+    'DTSTART:' + Wedding.event.calendarStart, 'DTEND:' + Wedding.event.calendarEnd,
+    calendarLine('SUMMARY;LANGUAGE=' + language, t('calendarSummary', { names: Wedding.names(language) })),
+    calendarLine('LOCATION;LANGUAGE=' + language, [t('estate'), t('addressLine1'), t('addressLine2')].join(', ')),
+    calendarLine('DESCRIPTION;LANGUAGE=' + language, t('calendarDescription')),
+    'END:VEVENT', 'END:VCALENDAR',
   ].join('\r\n');
   const link = document.createElement('a');
   const downloadUrl = URL.createObjectURL(new Blob([content + '\r\n'], { type: 'text/calendar;charset=utf-8' }));
@@ -440,9 +504,21 @@ const form = document.getElementById('rsvpForm');
 const success = document.getElementById('rsvpSuccess');
 const guestName = document.getElementById('guestName');
 const rsvpError = document.getElementById('rsvpError');
+const rsvpName = form.elements.namedItem('name');
+const rsvpGuests = form.elements.namedItem('guests');
+let prefilledName = '';
 
 function openRsvp() {
   stopTour();
+  if (invitedGuest) {
+    if (!rsvpName.value || rsvpName.value === prefilledName) {
+      prefilledName = Wedding.guestDisplay(invitedGuest, language);
+      rsvpName.value = prefilledName;
+    }
+    if (invitedGuest.type === 'family') rsvpGuests.removeAttribute('max');
+    else rsvpGuests.max = invitedGuest.type === 'single' ? 1 : 2;
+    if (rsvpGuests.max && Number(rsvpGuests.value) > Number(rsvpGuests.max)) rsvpGuests.value = rsvpGuests.max;
+  }
   form.hidden = false;
   success.hidden = true;
   rsvpError.hidden = true;
@@ -475,8 +551,80 @@ form.addEventListener('submit', (event) => {
     rsvpError.hidden = false;
     return;
   }
-  guestName.textContent = data.name.split(/\s+/)[0];
+  guestName.textContent = t('thanks', { name: data.name.split(/\s+/)[0] });
   form.hidden = true;
   success.hidden = false;
   document.getElementById('doneButton').focus();
 });
+
+const languageSelects = document.querySelectorAll('[data-language]');
+const languageChoices = document.querySelectorAll('[data-language-choice]');
+const guestBlocks = document.querySelectorAll('[data-guest-block]');
+const translatedAttributes = ['alt', 'aria-label', 'aria-roledescription', 'title', 'placeholder'];
+
+function renderLanguage() {
+  document.documentElement.lang = language;
+  document.title = t('pageTitle');
+  document.querySelector('meta[name="description"]').content = t('description');
+  document.querySelectorAll('[data-i18n]').forEach((element) => {
+    element.textContent = t(element.dataset.i18n);
+  });
+  for (const attribute of translatedAttributes) {
+    const dataAttribute = 'data-i18n-' + attribute;
+    document.querySelectorAll('[' + dataAttribute + ']').forEach((element) => {
+      element.setAttribute(attribute, t(element.getAttribute(dataAttribute)));
+    });
+  }
+  document.querySelectorAll('[data-couple-heading], [data-couple-names]').forEach((element) => {
+    element.lang = language;
+    if ('coupleNames' in element.dataset) element.textContent = Wedding.names(language);
+  });
+  const travelLink = document.querySelector('a[href^="mailto:"]');
+  travelLink.href = 'mailto:hello@example.com?subject=' + encodeURIComponent(t('travelSubject'));
+  languageSelects.forEach((select) => {
+    select.value = language;
+    select.closest('[data-language-picker]').hidden = false;
+  });
+  languageChoices.forEach((choice) => {
+    choice.setAttribute('aria-pressed', String(choice.dataset.languageChoice === language));
+    choice.closest('[data-language-switch]').hidden = false;
+  });
+  if (invitedGuest) {
+    invitationIntro.classList.add('has-guest');
+    for (const block of guestBlocks) {
+      const name = block.querySelector('[data-guest-name]');
+      name.textContent = Wedding.guestDisplay(invitedGuest, language);
+      name.lang = invitedGuest[language] ? language : (language === 'si' ? 'en' : 'si');
+      block.querySelector('[data-guest-type]').textContent = t(Wedding.invitations[invitedGuest.type]);
+      block.hidden = false;
+    }
+  }
+  setMusicLabel(musicLabel);
+  renderTour(tourState);
+  renderGallery();
+  if (photoDialog.open) updatePhotoDialog();
+  updateProgress();
+}
+
+function selectLanguage(nextLanguage) {
+  if (!Wedding.isLanguage(nextLanguage) || nextLanguage === language) return;
+  stopTour();
+  language = nextLanguage;
+  try { localStorage.setItem(languageKey, language); } catch {
+    // The current page still uses the selected language.
+  }
+  const updatedURL = new URL(location.href);
+  updatedURL.searchParams.set('lang', language);
+    try { history.replaceState(history.state, '', updatedURL); } catch {
+      // Browsers can restrict history changes for a directly opened local file.
+    }
+  renderLanguage();
+}
+
+for (const select of languageSelects) {
+  select.addEventListener('change', () => selectLanguage(select.value));
+}
+for (const choice of languageChoices) {
+  choice.addEventListener('click', () => selectLanguage(choice.dataset.languageChoice));
+}
+renderLanguage();
